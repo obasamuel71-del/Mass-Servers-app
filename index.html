@@ -155,6 +155,12 @@
     border-bottom-left-radius:4px;
     color:var(--ink);
   }
+  .bubble.bot{max-width:90%;}
+  .bot-text p{margin:0 0 10px;}
+  .bot-text p:last-child, .bot-text ul:last-child, .bot-text ol:last-child{margin-bottom:0;}
+  .bot-text ul, .bot-text ol{margin:2px 0 10px; padding-left:20px;}
+  .bot-text li{margin-bottom:5px; padding-left:2px;}
+  .bot-text strong{color:var(--maroon-deep); font-weight:600;}
   .bubble.bot .who{
     display:block;
     font-family:'Playfair Display',serif;
@@ -536,6 +542,7 @@
   .switch input:checked + .slider::before{transform:translateX(17px);}
 
   /* ---- footer credit ---- */
+  .launch-hidden{display:none !important;}
   .app-credit{
     text-align:center;
     font-family:'Playfair Display',serif;
@@ -726,7 +733,7 @@
     <div class="content chat-wrap">
       <div class="cross">✟</div>
       <div class="brand" style="font-size:18px;">Ask the Association</div>
-      <div class="subbrand">Questions about serving, schedules,<br>vestments, or formation</div>
+      <div class="subbrand">Questions about serving, schedules,<br>vestments, or formation<br><span style="font-size:11px;">Please don't share personal details in your questions.</span></div>
 
       <div class="chat-log" id="chatLog">
         <div class="bubble bot"><span class="who">Assistant</span>Peace be with you. Ask me anything about the Mass, altar serving, the sacraments, or this parish's schedule.</div>
@@ -767,19 +774,19 @@
         <input type="hidden" name="submittedAt" id="submittedAt">
         <p style="display:none"><label>Don't fill this out: <input name="bot-field"></label></p>
 
-        <div class="photo-upload">
+        <div class="photo-upload launch-hidden">
           <div class="photo-circle" id="photoCircle">📷</div>
           <label class="pick" for="photoInput">Upload photograph</label>
           <input type="file" id="photoInput" name="photo" accept="image/*">
         </div>
 
-        <div class="field"><label>Full name <span class="req">*</span></label><input name="fullName" required placeholder="e.g. Josephine Obi"></div>
+        <div class="field"><label>Full name <span class="req">*</span></label><input name="fullName" required maxlength="80" placeholder="e.g. Josephine Obi"></div>
         <div class="field"><label>Email <span class="req">*</span></label><input type="email" name="email" required placeholder="you@gmail.com"></div>
-        <div class="field"><label>Create a password <span class="req">*</span></label><input type="password" name="password" required placeholder="••••••••"></div>
+        <div class="field"><label>Create a password <span class="req">*</span></label><input type="password" name="password" required minlength="8" placeholder="At least 8 characters"></div>
 
         <div id="registerError" class="form-error" style="display:none;"></div>
         <button type="submit" class="submit-btn" id="registerSubmitBtn">Submit Registration</button>
-        <div class="hint">You'll get a confirmation email once this is received, and the association office is notified automatically.</div>
+        <div class="hint">After you register, check your email for a verification message.</div>
         </form>
         </div>
 
@@ -808,13 +815,13 @@
             <div class="stat"><b id="profYearsView">0</b><span>Years serving</span></div>
             <div class="stat"><b id="profGroupView">—</b><span>Group</span></div>
           </div>
-          <button type="button" class="admin-post-btn" id="editProfileBtn" style="margin-top:14px;">Edit profile</button>
+          <button type="button" class="admin-post-btn launch-hidden" id="editProfileBtn" style="margin-top:14px;">Edit profile</button>
         </div>
         <ul class="plist">
-          <li>My registration details <span class="arrow">›</span></li>
-          <li>Serving schedule <span class="arrow">›</span></li>
-          <li id="notifToggleRow">Notifications <span class="arrow">›</span></li>
-          <li>Parish announcements <span class="arrow">›</span></li>
+          <li class="launch-hidden">My registration details <span class="arrow">›</span></li>
+          <li class="launch-hidden">Serving schedule <span class="arrow">›</span></li>
+          <li id="notifToggleRow" class="launch-hidden">Notifications <span class="arrow">›</span></li>
+          <li class="launch-hidden">Parish announcements <span class="arrow">›</span></li>
           <li id="logoutBtn" style="cursor:pointer;">Log out <span class="arrow">›</span></li>
         </ul>
 
@@ -1046,24 +1053,59 @@
 </script>
 
 <script>
+  // Turns any user-supplied text into harmless text before it goes into the page
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
   // ---- AI chat, scoped to Catholic Church / Mass Server topics ----
   const SYSTEM_SCOPE = `You are the assistant inside "Mass Servers", an app for the Catholic Altar Servers Association of Blessed Tansi Catholic Church, New Rumuokwurusi, Port Harcourt.
 Only answer questions about: the Catholic Mass and liturgy, altar-serving duties/training/vestments, the sacraments (baptism, communion, confirmation etc.), church societies, general Catholic faith and devotion questions, and this association's schedule/membership process.
 If someone asks about anything unrelated to the Catholic Church or Mass serving, politely say that's outside what you can help with here, and steer them back to church/serving topics.
-Keep answers warm, concise (3-5 sentences unless more detail is genuinely needed), and pastoral in tone. Do not mention that you are Claude or any AI company.`;
+Keep answers warm and pastoral. Write for a phone: start with a direct one-sentence answer, use short paragraphs separated by blank lines, use '1.' for steps or '- ' for lists, keep it under about 150 words, no headings or emojis. Do not mention that you are Claude or any AI company.`;
 
   const chatLog = document.getElementById('chatLog');
   const chatInput = document.getElementById('chatInput');
   const chatSend = document.getElementById('chatSend');
+
+  function formatBotText(raw) {
+    const inline = (t) => escapeHtml(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    const lines = String(raw == null ? '' : raw).replace(/\r/g, '').split('\n');
+    let html = '', list = null, para = [];
+    const flushPara = () => { if (para.length) { html += '<p>' + para.map(inline).join('<br>') + '</p>'; para = []; } };
+    const closeList = () => { if (list) { html += '</' + list + '>'; list = null; } };
+    for (const line of lines) {
+      const t = line.trim().replace(/^#{1,6}\s+/, '');
+      if (!t) { flushPara(); closeList(); continue; }
+      let m;
+      if ((m = t.match(/^[-*\u2022]\s+(.*)$/))) {
+        flushPara();
+        if (list !== 'ul') { closeList(); html += '<ul>'; list = 'ul'; }
+        html += '<li>' + inline(m[1]) + '</li>';
+      } else if ((m = t.match(/^\d+[.)]\s+(.*)$/))) {
+        flushPara();
+        if (list !== 'ol') { closeList(); html += '<ol>'; list = 'ol'; }
+        html += '<li>' + inline(m[1]) + '</li>';
+      } else {
+        closeList();
+        para.push(t);
+      }
+    }
+    flushPara(); closeList();
+    return html;
+  }
 
   function addBubble(text, who) {
     const b = document.createElement('div');
     b.className = 'bubble ' + (who === 'user' ? 'user' : 'bot');
     if (who === 'bot') {
       b.innerHTML = '<span class="who">Assistant</span>';
-      const span = document.createElement('span');
-      span.textContent = text;
-      b.appendChild(span);
+      const body = document.createElement('div');
+      body.className = 'bot-text';
+      body.textContent = text;
+      b.appendChild(body);
     } else {
       b.textContent = text;
     }
@@ -1089,11 +1131,16 @@ Keep answers warm, concise (3-5 sentences unless more detail is genuinely needed
       if (resp.ok) {
         const data = await resp.json();
         if (data && data.text) return data.text;
+      } else if (resp.status === 429 || resp.status === 503) {
+        return "The assistant is very busy right now. Please wait a minute and try again.";
       }
     } catch (e) {
-      // network error / route doesn't exist here — fall through to sample
+      // network error / route doesn't exist here — fall through
     }
 
+    if (typeof claude === 'undefined') {
+      return "Sorry, the assistant isn't available right now. Please try again in a little while.";
+    }
     const sample = await claude.use('sample');
     if (!sample) {
       return "I can't reach the assistant right now. On the live site, make sure the Netlify Function and API key are set up.";
@@ -1119,7 +1166,7 @@ Keep answers warm, concise (3-5 sentences unless more detail is genuinely needed
     addBubble(question, 'user');
     chatInput.value = '';
     const thinking = addBubble('Thinking…', 'bot');
-    const textSpan = thinking.querySelector('span:last-child');
+    const textSpan = thinking.querySelector('.bot-text');
 
     try {
       // safeguard: never let the UI stay stuck/disabled if a reply hangs
@@ -1128,7 +1175,7 @@ Keep answers warm, concise (3-5 sentences unless more detail is genuinely needed
       );
 
       const text = await Promise.race([askBackendThenSample(question, textSpan), timeout]);
-      textSpan.textContent = text;
+      textSpan.innerHTML = formatBotText(text);
     } catch (err) {
       if (err && err.code === 'rate_limited') {
         textSpan.textContent = "Getting a lot of questions right now — please try again in a moment.";
@@ -1243,7 +1290,7 @@ Keep answers warm, concise (3-5 sentences unless more detail is genuinely needed
       }
       recentMembersBox.innerHTML = members.map(m => {
         const when = m.createdAt && m.createdAt.toDate ? m.createdAt.toDate().toLocaleString() : 'just now';
-        return '<div class="roster-role"><span>' + (m.fullName || 'Member') + '<br><span style="font-size:10px;color:var(--muted);">' + (m.email || '') + ' · ' + when + '</span></span></div>';
+        return '<div class="roster-role"><span>' + escapeHtml(m.fullName || 'Member') + '<br><span style="font-size:10px;color:var(--muted);">' + escapeHtml(m.email || '') + ' · ' + escapeHtml(when) + '</span></span></div>';
       }).join('');
     });
   })();
@@ -1324,7 +1371,7 @@ Keep answers warm, concise (3-5 sentences unless more detail is genuinely needed
   function friendlyAuthError(err) {
     const code = err && err.code ? err.code : '';
     if (code.includes('email-already-in-use')) return 'That email is already registered — try logging in instead.';
-    if (code.includes('weak-password')) return 'Password should be at least 6 characters.';
+    if (code.includes('weak-password')) return 'Please choose a password of at least 8 characters.';
     if (code.includes('invalid-email')) return 'That email address doesn\'t look right.';
     if (code.includes('user-not-found') || code.includes('invalid-credential') || code.includes('wrong-password')) return 'Email or password is incorrect.';
     if (code.includes('network-request-failed')) return 'Network issue — please check your connection and try again.';
@@ -1346,6 +1393,11 @@ Keep answers warm, concise (3-5 sentences unless more detail is genuinely needed
     const password = regForm2.querySelector('[name="password"]').value;
 
     if (!fullName || !email || !password) return;
+    if (password.length < 8) {
+      registerError.textContent = 'Please choose a password of at least 8 characters.';
+      registerError.style.display = 'block';
+      return;
+    }
 
     registerSubmitBtn.disabled = true;
     registerSubmitBtn.textContent = 'Submitting…';
@@ -1550,8 +1602,8 @@ Keep answers warm, concise (3-5 sentences unless more detail is genuinely needed
     }
     announceList.innerHTML = items.map(a => {
       const when = a.postedAt && a.postedAt.toDate ? a.postedAt.toDate().toLocaleDateString() : 'just now';
-      const safeTitle = (a.title || '').replace(/</g, '&lt;');
-      const safeBody = (a.body || '').replace(/</g, '&lt;');
+      const safeTitle = escapeHtml(a.title || '');
+      const safeBody = escapeHtml(a.body || '');
       const adminControls = currentIsAdmin
         ? '<div class="announce-admin-row">' +
             '<button type="button" class="announce-edit-btn" data-id="' + a.id + '">Edit</button>' +
